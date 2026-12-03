@@ -40,7 +40,8 @@ class Service(ThreadingHTTPServer):
 
     def routes(self):
         base = ['GET /healthz', 'GET /routes', f'POST {ROOT_ROUTE}', f'GET {ROOT_ROUTE}/receipt?request_id=…',
-                f'POST {ROOT_ROUTE}/feedback', 'GET /api/admin/editions']
+                f'POST {ROOT_ROUTE}/feedback', f'POST {ROOT_ROUTE}/missed-review',
+                f'GET {ROOT_ROUTE}/missed-review?review_id=…', 'GET /api/admin/editions']
         return base + [f'POST /api/admin/{name}' for name in self.desk.commands]
 
 
@@ -103,11 +104,24 @@ class JSONHandler(BaseHTTPRequestHandler):
                 references = parameters.get('request_id', [])
                 if len(references) != 1:
                     raise Problem('invalid_request_id','missing or repeated receipt identifier',400)
+                if parameters.get('readback') == ['as_issued']:
+                    return workspace.source_receipt(origin,references[0])
                 return workspace.receipt(origin,references[0])
-        elif path in (('api','chill'),('api','chill','feedback')):
+            if path == ('api','chill','missed-review'):
+                origin = dashboard.principal(authorization)
+                parameters = parse_qs(parts.query,keep_blank_values=True,max_num_fields=8)
+                references = parameters.get('review_id', [])
+                if len(references) != 1:
+                    raise Problem('invalid_review_id','missing or repeated review identifier',400)
+                return workspace.review_receipt(origin,references[0])
+        elif path in (('api','chill'),('api','chill','feedback'),('api','chill','missed-review')):
             origin = dashboard.principal(authorization)
             issued = self.payload()
-            return workspace.feedback(origin,issued) if path[-1]=='feedback' else workspace.search(issued,origin)
+            if path[-1] == 'feedback':
+                return workspace.feedback(origin,issued)
+            if path[-1] == 'missed-review':
+                return workspace.review_missed(issued,origin)
+            return workspace.search(issued,origin)
         raise Problem('route_missing','route not registered',404)
 
 

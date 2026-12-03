@@ -85,6 +85,13 @@ CREATE TABLE IF NOT EXISTS actions (
     PRIMARY KEY(principal, action_id)
 );
 CREATE INDEX IF NOT EXISTS actions_item ON actions(item_id, kind, happened);
+CREATE TABLE IF NOT EXISTS review_tickets (
+    principal TEXT NOT NULL, review_id TEXT NOT NULL, request_digest TEXT NOT NULL,
+    verdict TEXT NOT NULL, PRIMARY KEY(principal, review_id)
+);
+CREATE TABLE IF NOT EXISTS observation_retractions (
+    record_key TEXT PRIMARY KEY, retracted_at INTEGER NOT NULL, reason TEXT NOT NULL
+);
 '''
 
 
@@ -204,3 +211,25 @@ class ChillJournal:
     def save_action(self, keeper_principal, action_id, request_id, item_id, kind, happened, extra):
         sql = 'INSERT INTO actions(principal,action_id,request_id,item_id,kind,happened,extra) VALUES(?,?,?,?,?,?,json(?))'
         self.sql.execute(sql,(keeper_principal,action_id,request_id,item_id,kind,happened,encoded(extra)))
+
+    def review(self, keeper_principal, review_id):
+        row = self.sql.execute(
+            'SELECT request_digest, verdict FROM review_tickets WHERE (principal, review_id) = (?, ?)',
+            (keeper_principal, review_id)).fetchone()
+        if row is None:
+            return None
+        return row['request_digest'], json.loads(row['verdict'])
+
+    def save_review(self, keeper_principal, review_id, digest, verdict):
+        self.sql.execute(
+            'INSERT INTO review_tickets(principal,review_id,request_digest,verdict) VALUES(?,?,?,json(?))',
+            (keeper_principal, review_id, digest, encoded(verdict)))
+
+    def retractions(self):
+        rows = self.sql.execute('SELECT record_key, retracted_at, reason FROM observation_retractions').fetchall()
+        return {row['record_key']: {'retracted_at': row['retracted_at'], 'reason': row['reason']} for row in rows}
+
+    def save_retraction(self, record_key, retracted_at, reason):
+        self.sql.execute(
+            'INSERT OR IGNORE INTO observation_retractions(record_key,retracted_at,reason) VALUES(?,?,?)',
+            (record_key, retracted_at, reason))

@@ -21,3 +21,21 @@
 ## 签发与反馈
 
 `locker_rotation` 是最终列表，`selection` 是给农贸市场值班员的业务摘要。`rejected` 给出过滤原因汇总，未授权条目不参与候选统计。`binding` 记录目录、词典、限制和观测版本。上游换版后旧回执返回 `edition_changed`，客户端以新请求编号重新查询。反馈字段为 `request_id, action_id, kind, item_id, note`，同一 `action_id` 可安全重试。
+
+## 漏荐复核与读数撤回
+
+`POST /api/chill/missed-review` 从已签发回执发起漏荐复核，字段为 `review_id, request_id`，可选 `at`（不晚于当前时刻，默认取回执 `as_of`）与 `focus`（限定单个冷柜，自动扩到其温区）。同一读者下 `review_id` 唯一：相同请求重试返回已存裁决并带 `duplicate: true`，参数不同返回 409 `review_conflict`。复核单在写事务内首签落库，并发重试只签发一次。
+
+裁决按回执自身时刻重放，`binding.as_of_editions` 固定目录、词典、限制和观测世代，`binding.retrieval_key` 固定检索输入。每个候选柜给出独立状态：
+
+- `missed_recommendation_confirmed`：可召回、通过准入和周转时限，仅因同温区名额占满未入选，且有非兜底有效观测。
+- `no_missed_recommendation`：已入选、未召回、准入不通过或未受名额影响。
+- `evidence_pending`：当刻只有目录兜底，或读数在决策后才到达（`late_observation_available`）。
+- `evidence_voided`：该柜结论所依据的周转读数已被撤回。
+- `record_unavailable`：复核时刻目录中已无该柜记录，无法裁定；汇总到顶层 `unverifiable`，不进入 `blocked`。
+
+顶层 `signable` 与 `blocked` 分别汇总可签发与待核柜，单柜待核不阻塞其他柜。`GET /api/chill/missed-review?review_id=…` 回读裁决，`findings[].evidence` 与 `basis` 给出依据。
+
+`POST /api/admin/retraction`（需操作员密钥）撤回周转读数，字段为 `identifier, sampled, received, origin, reason`，按 `(identifier, sampled, received, origin)` 幂等。撤回未入选冷柜读数时，复核范围只含该柜及同温区名额相关柜；撤回入选冷柜读数时保留整场范围。撤回记录在裁决 `retractions` 与 `binding.retraction_records` 中留痕。
+
+原回执永不改写。普通回读仍按现行版本校验，换版返回 `edition_changed`；复核需要原始依据时用 `GET /api/chill/receipt?request_id=…&readback=as_issued` 读取签发时原文，响应带 `readback: "as_issued"`。

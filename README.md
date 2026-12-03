@@ -39,3 +39,13 @@ docker compose down
 ```
 
 使用 `POST /api/chill` 提交查询，`GET /api/chill/receipt?request_id=…` 回读判断，`POST /api/chill/feedback` 记反馈。变更接口需要 `SEARCH_OPERATOR_KEY`。通过 `SEARCH_READER_KEYS` 配置可读取授权条目的身份。两项均由环境注入。查询与管理的字段字典见 [接口与运行数据](docs/SPEC.md)。
+
+## 漏荐复核
+
+```sh
+python3 -m stallchill missed-review first-look --review-id rv-1
+python3 -m stallchill missed-review first-look --review-id rv-zone --focus chill-west
+python3 -m stallchill load retraction retraction.json
+```
+
+`POST /api/chill/missed-review` 从回执发起复核，按回执自身时刻重放并逐柜裁定。可签发漏荐进 `signable`，证据迟到或读数撤回的柜进 `blocked`，互不拖累。撤回未入选柜读数只复核该柜与同温区柜。原回执保持不变，加 `readback=as_issued` 可读取签发时原文。裁定口径与陷阱编号见 [数据处理](docs/DEPTH.md)。

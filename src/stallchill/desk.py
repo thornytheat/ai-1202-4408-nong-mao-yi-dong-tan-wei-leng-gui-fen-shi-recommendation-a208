@@ -11,6 +11,7 @@ from .turnaround_feed.service import TurnaroundFeedObservations, freshness, sele
 from .stall_rotation.service import StallRotationDeskDecision
 from .locker_advice.contracts import LockerAdviceBinding
 from .locker_advice.service import LockerAdviceReceipts
+from .missed_review.service import MissedReviewDesk
 
 
 
@@ -26,10 +27,11 @@ class ChillDesk:
         self.features = TurnaroundFeedObservations(settings)
         self.decider = StallRotationDeskDecision(settings)
         self.receipts = LockerAdviceReceipts(settings)
+        self.reviews = MissedReviewDesk(settings)
         self.experiments = None
         self.commands = {'stage': self.catalog.stage, 'publish': self.catalog.publish, 'restore': self.catalog.restore,
                          'lexicon': self.rewrite.update, 'restrictions': self.policies.update,
-                         'observations': self.features.append}
+                         'observations': self.features.append, 'retraction': self._retract}
         self.streams = ['catalog', 'lexicon', 'restrictions', 'observations']
         if self.experiments is not None:
             self.streams.append('experiments')
@@ -41,6 +43,33 @@ class ChillDesk:
             raise Problem('operation_missing', action, 404)
         with self.ledger.transaction(writing=True) as cabinet_catalog_transaction:
             return cold_storage_endpoint(cabinet_catalog_transaction, as_object(locker_card_form, 'administrative document'))
+
+    def _retract(self, cabinet_catalog_transaction, locker_card_form):
+        return self.reviews.retract(cabinet_catalog_transaction, locker_card_form, self.clock())
+
+    def review_missed(self, locker_card_form, keeper):
+        keeper = key(keeper, 'actor')
+        with self.ledger.transaction(writing=True) as cabinet_catalog_transaction:
+            now = self.clock()
+            components = {
+                'keeper': keeper,
+                'catalog': self.catalog,
+                'rewrite': self.rewrite,
+                'policies': self.policies,
+                'finder': self.finder,
+                'demand': TemperatureSlotsDemand,
+            }
+            return self.reviews.open(cabinet_catalog_transaction, locker_card_form, now, components)
+
+    def review_receipt(self, keeper, review_id):
+        with self.ledger.transaction() as cabinet_catalog_transaction:
+            return self.reviews.read_back(cabinet_catalog_transaction, key(keeper, 'actor'),
+                                          key(review_id, 'review_id'))
+
+    def source_receipt(self, keeper, request_id):
+        with self.ledger.transaction() as cabinet_catalog_transaction:
+            return self.reviews.source_receipt(cabinet_catalog_transaction, key(keeper, 'actor'),
+                                               key(request_id, 'request_id'))
 
     def editions(self):
         with self.ledger.transaction() as cabinet_catalog_transaction:

@@ -37,8 +37,17 @@ def parser():
     feedback = commands.add_parser('feedback', help='record an action about a presented result')
     feedback.add_argument('input', type=Path)
     feedback.add_argument('--actor', default='reader')
+    review = commands.add_parser('missed-review', help='adjudicate a missed-recommendation review from a receipt')
+    review.add_argument('request_id')
+    review.add_argument('--review-id', required=True)
+    review.add_argument('--focus')
+    review.add_argument('--at', type=int)
+    review.add_argument('--actor', default='reader')
+    retract = commands.add_parser('retract', help='withdraw a turnaround observation used by reviews')
+    retract.add_argument('input', type=Path)
     upload = commands.add_parser('load', help='apply a versioned operational document')
-    upload.add_argument('operation', choices=('stage', 'publish', 'restore', 'lexicon', 'restrictions', 'observations'))
+    upload.add_argument('operation', choices=('stage', 'publish', 'restore', 'lexicon', 'restrictions',
+                                               'observations', 'retraction'))
     upload.add_argument('input', type=Path)
     return root
 
@@ -81,6 +90,15 @@ def command(args):
             return ledger.receipt(args.actor,args.request_id)
         case 'feedback':
             return ledger.feedback(args.actor,document(args.input))
+        case 'missed-review':
+            body = {'request_id': args.request_id, 'review_id': args.review_id}
+            if args.focus:
+                body['focus'] = args.focus
+            if args.at is not None:
+                body['at'] = args.at
+            return ledger.review_missed(body,args.actor)
+        case 'retract':
+            return ledger.manage('retraction', document(args.input))
         case 'load':
             payload = document(args.input)
             return ledger.manage(args.operation,payload)

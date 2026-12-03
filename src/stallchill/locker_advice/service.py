@@ -30,6 +30,9 @@ class LockerAdviceReceipts:
 
     def write(self, cabinet_catalog_transaction, keeper, market_shift, digest, market_shift_terms, cooler_hits, cold_storage_review, locker_card, binding):
         rotation_result = assemble(market_shift, market_shift_terms, cooler_hits, cold_storage_review, locker_card, binding, outcome_view)
+        # Keep the exact validated inputs so missed-recommendation reviews can replay the
+        # shift decision at its own as-of time without mutating the signed receipt.
+        rotation_result['request_snapshot'] = market_shift
         cabinet_catalog_transaction.save_receipt(keeper, market_shift['request_id'], digest, rotation_result)
         return json.loads(encoded(rotation_result))
 
